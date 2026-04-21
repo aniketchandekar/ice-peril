@@ -109,6 +109,7 @@ export default function App() {
   const [isFirstGame, setIsFirstGame] = useState(true);
   const [tutorialStep, setTutorialStep] = useState(0);
   const forecastStarted = useRef(false);
+  const hasMovedInTutorial = useRef(false);
   const [currentActionPreview, setCurrentActionPreview] = useState<{title: string, steps: string[], type: string} | null>(null);
 
   // Auto-show tutorial in first round if playing with tutorial
@@ -757,9 +758,8 @@ export default function App() {
             if (aliveCount <= 1) {
               setPhase('gameover');
               return prev;
-            } else {
+            } else if (!isFirstGame) {
               setRound(r => r + 1);
-              if (isFirstGame && (!showTutorial || tutorialStep === 0)) setIsFirstGame(false);
               const nextWeather = getRandomWeather();
               setWeather(nextWeather);
               const items = Array.from({ length: 35 }).map(() => getRandomWeather());
@@ -775,6 +775,7 @@ export default function App() {
                 dialog: null
               }));
             }
+            return prev;
           });
         }, 2000);
       };
@@ -808,7 +809,7 @@ export default function App() {
   }, [phase]);
 
   const handleGridClick = (x: number, y: number) => {
-    if (phase !== 'action') return;
+    if (phase !== 'action' && !(isFirstGame && tutorialStep === 8)) return;
     const localPlayer = players.find(p => p.id === localPlayerId);
     if (!localPlayer || !localPlayer.alive) return;
 
@@ -829,6 +830,7 @@ export default function App() {
       sounds.iceFreeze();
       setMeltedIce(prev => prev.filter(m => m !== `${x},${y}`));
       setPlayers(prev => prev.map(p => p.id === localPlayerId ? { ...p, freezeCharges: p.freezeCharges - 1 } : p));
+      if (isFirstGame && tutorialStep === 8) hasMovedInTutorial.current = true;
       return;
     }
 
@@ -854,6 +856,7 @@ export default function App() {
         }
         return p;
       }));
+      if (isFirstGame && tutorialStep === 8) hasMovedInTutorial.current = true;
     } else if (!isTargetWater) {
       sounds.move();
       // Move
@@ -863,6 +866,7 @@ export default function App() {
         }
         return p;
       }));
+      if (isFirstGame && tutorialStep === 8) hasMovedInTutorial.current = true;
     }
   };
 
@@ -881,10 +885,10 @@ export default function App() {
           <div className={`w-4 h-4 rounded-full ${player.color} shadow-sm`} />
           <span className="font-bold text-slate-200 text-sm">{player.name}</span>
           <div className={`flex gap-1 ${isVertical ? 'flex-col' : ''}`}>
-            <span className={`bg-cyan-900/50 text-cyan-400 text-[10px] px-1.5 py-0.5 rounded font-bold border border-cyan-700/50 ${showTutorial && isFirstGame && tutorialStep === 6 && isLocalPlayer ? 'tutorial-highlight' : ''}`} title="Freeze Charges (🧊): Spend during Action phase to freeze water into ice.">
+            <span className={`bg-cyan-900/50 text-cyan-400 text-[10px] px-1.5 py-0.5 rounded font-bold border border-cyan-700/50 ${showTutorial && isFirstGame && tutorialStep === 8 && isLocalPlayer ? 'tutorial-highlight' : ''}`} title="Freeze Charges (🧊): Spend during Action phase to freeze water into ice.">
               {player.freezeCharges} 🧊
             </span>
-            <span className={`bg-amber-900/50 text-amber-400 text-[10px] px-1.5 py-0.5 rounded font-bold border border-amber-700/50 ${showTutorial && isFirstGame && tutorialStep === 6 && isLocalPlayer ? 'tutorial-highlight' : ''}`} title="Energy (⚡): Spend during Action phase to move or push others.">
+            <span className={`bg-amber-900/50 text-amber-400 text-[10px] px-1.5 py-0.5 rounded font-bold border border-amber-700/50 ${showTutorial && isFirstGame && tutorialStep === 8 && isLocalPlayer ? 'tutorial-highlight' : ''}`} title="Energy (⚡): Spend during Action phase to move or push others.">
               {player.energy} ⚡
             </span>
             <span className="bg-red-900/50 text-red-400 text-[10px] px-1.5 py-0.5 rounded font-bold border border-red-700/50" title="Betrayals (🔪): Number of times this player signaled Pack Ice but played Hoard Fish.">
@@ -1000,7 +1004,7 @@ export default function App() {
     <div className="h-screen w-screen bg-slate-950 text-slate-100 overflow-hidden flex font-sans">
       
       {/* LEFT COLUMN: Board Area */}
-      <div className="flex-1 relative flex items-center justify-center bg-gradient-to-br from-slate-900 to-blue-950 overflow-hidden">
+      <div className={`flex-1 relative flex items-center justify-center bg-gradient-to-br from-slate-900 to-blue-950 overflow-hidden ${showTutorial && isFirstGame && [8, 9, 10].includes(tutorialStep) ? 'z-[80]' : 'z-0'}`}>
         
         {/* Background Title & Weather Info (Moved to Sidebar, but keeping a subtle watermark here) */}
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-0 pointer-events-none">
@@ -1019,21 +1023,21 @@ export default function App() {
               className="relative w-full max-w-[800px] aspect-square flex items-center justify-center"
             >
               {/* Player Hands (Uno Style) - Positioned relative to this container */}
-              <div className={`absolute top-0 left-1/2 -translate-x-1/2 pointer-events-auto z-20 ${showTutorial && isFirstGame && (tutorialStep >= 3 && tutorialStep <= 6) ? 'z-[80]' : ''}`}>
+              <div className={`absolute top-0 left-1/2 -translate-x-1/2 pointer-events-auto z-20 ${showTutorial && isFirstGame && [3, 4, 5, 6].includes(tutorialStep) ? 'z-[80]' : ''}`}>
                 {renderHand(2, 'top')} {/* Green */}
               </div>
-              <div className={`absolute bottom-0 left-1/2 -translate-x-1/2 pointer-events-auto z-20 ${showTutorial && isFirstGame && (tutorialStep >= 3 && tutorialStep <= 6) ? 'z-[80]' : ''}`}>
+              <div className={`absolute bottom-0 left-1/2 -translate-x-1/2 pointer-events-auto z-20 ${showTutorial && isFirstGame && [3, 4, 5, 6].includes(tutorialStep) ? 'z-[80]' : ''}`}>
                 {renderHand(0, 'bottom')} {/* Red */}
               </div>
-              <div className={`absolute left-0 top-1/2 -translate-y-1/2 pointer-events-auto z-20 ${showTutorial && isFirstGame && (tutorialStep >= 3 && tutorialStep <= 6) ? 'z-[80]' : ''}`}>
+              <div className={`absolute left-0 top-1/2 -translate-y-1/2 pointer-events-auto z-20 ${showTutorial && isFirstGame && [3, 4, 5, 6].includes(tutorialStep) ? 'z-[80]' : ''}`}>
                 {renderHand(1, 'left')} {/* Blue */}
               </div>
-              <div className={`absolute right-0 top-1/2 -translate-y-1/2 pointer-events-auto z-20 ${showTutorial && isFirstGame && (tutorialStep >= 3 && tutorialStep <= 6) ? 'z-[80]' : ''}`}>
+              <div className={`absolute right-0 top-1/2 -translate-y-1/2 pointer-events-auto z-20 ${showTutorial && isFirstGame && [3, 4, 5, 6].includes(tutorialStep) ? 'z-[80]' : ''}`}>
                 {renderHand(3, 'right')} {/* Yellow */}
               </div>
 
               {/* Grid Container */}
-              <div className={`bg-blue-950 p-2 sm:p-3 rounded-3xl shadow-[0_0_50px_rgba(30,58,138,0.5)] border-8 border-blue-900 relative overflow-hidden z-10 pointer-events-auto ${showTutorial && isFirstGame && (tutorialStep === 1 || tutorialStep === 6) ? 'z-[80]' : ''}`}>
+              <div className={`bg-blue-950 p-2 sm:p-3 rounded-3xl shadow-[0_0_50px_rgba(30,58,138,0.5)] border-8 border-blue-900 relative overflow-hidden z-10 pointer-events-auto ${showTutorial && isFirstGame && [1, 8].includes(tutorialStep) ? 'z-[80]' : ''}`}>
                 {/* Water animation background */}
                 <div className="absolute inset-0 opacity-30 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-blue-400 to-transparent animate-pulse pointer-events-none" />
                 
@@ -1052,7 +1056,7 @@ export default function App() {
                       const deadPlayers = cellPlayers.filter(p => !p.alive);
 
                       const localPlayer = players.find(p => p.id === localPlayerId);
-                      const isAdjacentToLocal = (phase === 'action' || (isFirstGame && tutorialStep === 6)) && localPlayer?.alive && localPlayer.energy > 0 && (Math.abs(x - localPlayer.x) + Math.abs(y - localPlayer.y) === 1);
+                      const isAdjacentToLocal = (phase === 'action' || (isFirstGame && tutorialStep === 8)) && localPlayer?.alive && localPlayer.energy > 0 && (Math.abs(x - localPlayer.x) + Math.abs(y - localPlayer.y) === 1);
                       const isHovered = hoveredCell?.x === x && hoveredCell?.y === y;
 
                       let cellTitle = isW ? "Water: Falling in eliminates you!" : "Ice: Safe to stand on.";
@@ -1066,7 +1070,7 @@ export default function App() {
                           onClick={() => handleGridClick(x, y)}
                           onMouseEnter={() => {
                             setHoveredCell({x, y});
-                            if (phase === 'action' || (isFirstGame && tutorialStep === 6)) setCurrentActionPreview(getActionPreview(x, y));
+                            if (phase === 'action' || (isFirstGame && tutorialStep === 8)) setCurrentActionPreview(getActionPreview(x, y));
                           }}
                           onMouseLeave={() => {
                             setHoveredCell(null);
@@ -1078,10 +1082,10 @@ export default function App() {
                             bg-blue-500/40 border border-blue-400/20
                             ${isAdjacentToLocal ? 'cursor-pointer ring-4 ring-amber-400 ring-inset z-30 hover:bg-amber-400/30' : ''}
                             ${isHovered && isAdjacentToLocal ? 'ring-white bg-white/20' : ''}
-                            ${showTutorial && isFirstGame && tutorialStep === 6 && isAdjacentToLocal ? 'ring-cyan-400 shadow-[0_0_15px_rgba(34,211,238,0.5)]' : ''}
+                            ${showTutorial && isFirstGame && tutorialStep === 8 && isAdjacentToLocal ? 'ring-cyan-400 shadow-[0_0_15px_rgba(34,211,238,0.5)]' : ''}
                           `}
                         >
-                          {showTutorial && isFirstGame && tutorialStep === 6 && isAdjacentToLocal && (
+                          {showTutorial && isFirstGame && tutorialStep === 8 && isAdjacentToLocal && (
                             <div className="absolute -top-6 left-1/2 -translate-x-1/2 z-[90] pointer-events-none">
                               <motion.div
                                 initial={{ scale: 0, y: 10 }}
@@ -1143,7 +1147,7 @@ export default function App() {
       </div>
 
       {/* RIGHT COLUMN: Sidebar / Control Center */}
-      <div className={`w-[400px] lg:w-[480px] bg-slate-900 border-l border-slate-800 flex flex-col shadow-2xl relative transition-all duration-300 ${showTutorial && isFirstGame && tutorialStep === 2 ? 'z-[80]' : 'z-50'}`}>
+      <div className={`w-[400px] lg:w-[480px] bg-slate-900 border-l border-slate-800 flex flex-col shadow-2xl relative transition-all duration-300 ${showTutorial && isFirstGame && [2, 3, 5].includes(tutorialStep) ? 'z-[80]' : 'z-50'}`}>
         
         {/* Header */}
         <div className="p-6 border-b border-slate-800 bg-slate-900/50 flex justify-between items-center">
@@ -1278,12 +1282,18 @@ export default function App() {
             <div className="flex flex-col items-center gap-4 w-full animate-in fade-in slide-in-from-bottom-4">
               {players.find(p => p.id === localPlayerId)?.signal ? (
                 players.every(p => !p.alive || p.signal) ? (
-                  <button 
-                    onClick={() => setPhase('play')}
-                    className="w-full py-3 bg-amber-500 hover:bg-amber-400 text-white rounded-xl font-black shadow-lg transition-all hover:scale-[1.02]"
-                  >
-                    LOCK SIGNAL & PROCEED
-                  </button>
+                  !isFirstGame ? (
+                    <button 
+                      onClick={() => setPhase('play')}
+                      className="w-full py-3 bg-amber-500 hover:bg-amber-400 text-white rounded-xl font-black shadow-lg transition-all hover:scale-[1.02]"
+                    >
+                      LOCK SIGNAL & PROCEED
+                    </button>
+                  ) : (
+                    <div className="w-full text-center text-cyan-400 font-bold bg-slate-800 p-3 rounded-xl border border-slate-700">
+                      Signal Locked
+                    </div>
+                  )
                 ) : (
                   <div className="w-full text-center text-cyan-400 font-bold animate-pulse text-sm uppercase tracking-tighter bg-slate-800 p-3 rounded-xl border border-slate-700">
                     Waiting for bots...
@@ -1312,14 +1322,20 @@ export default function App() {
             </div>
           )}
 
-          {phase === 'predict' && !isFirstGame && (
+          {(phase === 'predict' || (isFirstGame && tutorialStep === 5)) && (
             <div className="flex flex-col gap-4 w-full animate-in fade-in slide-in-from-bottom-4">
-              <button 
-                onClick={() => setPhase('reveal')}
-                className="w-full py-3 bg-cyan-500 hover:bg-cyan-400 text-white font-black rounded-xl transition-all shadow-lg hover:scale-[1.02]"
-              >
-                REVEAL CARDS
-              </button>
+              {!isFirstGame ? (
+                <button 
+                  onClick={() => setPhase('reveal')}
+                  className="w-full py-3 bg-cyan-500 hover:bg-cyan-400 text-white font-black rounded-xl transition-all shadow-lg hover:scale-[1.02]"
+                >
+                  REVEAL CARDS
+                </button>
+              ) : (
+                <div className="w-full py-3 bg-slate-800 text-cyan-400 font-bold rounded-xl border border-slate-700 text-center uppercase tracking-widest text-xs">
+                  Guessing Phase Active
+                </div>
+              )}
               <div className="bg-slate-800 p-4 rounded-xl border border-slate-700">
                 <h3 className="font-black text-white tracking-widest uppercase flex items-center gap-2 mb-1">
                   <Radar size={16} className="text-cyan-400" />
@@ -1463,16 +1479,22 @@ export default function App() {
             </div>
           )}
 
-          {(phase === 'action' || (isFirstGame && tutorialStep === 6)) && (
+          {(phase === 'action' || (isFirstGame && tutorialStep === 7)) && (
             <div className="flex flex-col gap-6 w-full animate-in fade-in slide-in-from-bottom-4">
-              <button 
-                onClick={() => setPhase('melt')}
-                className="w-full py-4 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white font-black rounded-xl transition-all shadow-lg hover:scale-[1.02] active:scale-[0.98] flex items-center justify-center gap-2"
-                title="End your actions and begin the melting/freezing phase"
-              >
-                END ACTION PHASE
-                <ArrowRight size={20} />
-              </button>
+              {!isFirstGame ? (
+                <button 
+                  onClick={() => setPhase('melt')}
+                  className="w-full py-4 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white font-black rounded-xl transition-all shadow-lg hover:scale-[1.02] active:scale-[0.98] flex items-center justify-center gap-2"
+                  title="End your actions and begin the melting/freezing phase"
+                >
+                  END ACTION PHASE
+                  <ArrowRight size={20} />
+                </button>
+              ) : (
+                <div className="w-full py-4 bg-slate-800 text-amber-500 font-bold rounded-xl border border-slate-700 text-center uppercase tracking-widest text-sm">
+                  Action Phase Active
+                </div>
+              )}
               {/* Step-by-Step Action Guide */}
               <div className="bg-slate-800 rounded-2xl border border-slate-700 overflow-hidden shadow-xl">
                 <div className="bg-amber-500 px-4 py-2 flex items-center gap-2">
@@ -1640,26 +1662,30 @@ export default function App() {
         {showTutorial && isFirstGame && (
           <motion.div
             key={`tutorial-step-${tutorialStep}`}
-            initial={{ opacity: 0, scale: 0.9, y: "-50%", x: tutorialStep === 2 ? -50 : 50 }}
+            initial={{ opacity: 0, scale: 0.9, y: "-50%", x: tutorialStep % 2 === 0 ? -50 : 50 }}
             animate={{ opacity: 1, scale: 1, y: "-50%", x: 0 }}
-            exit={{ opacity: 0, scale: 0.9, y: "-50%", x: tutorialStep === 2 ? 50 : -50 }}
+            exit={{ opacity: 0, scale: 0.9, y: "-50%", x: tutorialStep % 2 === 0 ? 50 : -50 }}
             transition={{ type: "spring", damping: 25, stiffness: 300 }}
             className={`fixed top-1/2 pointer-events-auto z-[100] w-[380px] bg-slate-900 border-2 border-cyan-500 shadow-[0_0_50px_rgba(6,182,212,0.4)] p-8 rounded-3xl ${
-              tutorialStep === 2 ? 'left-8' : 'right-8'
+              [2, 3, 5].includes(tutorialStep) ? 'left-[calc(50%-240px)] -translate-x-1/2' : 'right-8'
             }`}
           >
             <div className="flex justify-between items-start mb-4">
               <div className="flex items-center gap-3">
                 <div className="bg-cyan-500 text-slate-900 text-xs font-black px-3 py-1 rounded-full">
-                  STEP {tutorialStep} / 6
+                  STEP {tutorialStep} / 10
                 </div>
                 <h2 className="text-cyan-400 font-black text-lg tracking-widest uppercase">
                   {tutorialStep === 1 && "The Goal"}
                   {tutorialStep === 2 && "The Forecast"}
-                  {tutorialStep === 3 && "Truth vs. Lie"}
-                  {tutorialStep === 4 && "Pack Ice 🧊"}
-                  {tutorialStep === 5 && "Hoard Fish 🐟"}
-                  {tutorialStep === 6 && "Action & Survival"}
+                  {tutorialStep === 3 && "Broadcast Phase"}
+                  {tutorialStep === 4 && "Intent Phase"}
+                  {tutorialStep === 5 && "Guessing Phase"}
+                  {tutorialStep === 6 && "Pack Ice 🧊"}
+                  {tutorialStep === 7 && "Hoard Fish 🐟"}
+                  {tutorialStep === 8 && "Action Phase"}
+                  {tutorialStep === 9 && "Survival Phase"}
+                  {tutorialStep === 10 && "Final Objective"}
                 </h2>
               </div>
               <button onClick={() => { setShowTutorial(false); setIsFirstGame(false); }} className="text-slate-500 hover:text-white transition-colors p-1">
@@ -1675,40 +1701,102 @@ export default function App() {
                 <p>Each round begins with a <span className="text-white font-bold">Weather Forecast</span>. Storms and heatwaves accelerate the melting process. Keep a close eye on the Radar to plan your survival.</p>
               )}
               {tutorialStep === 3 && (
-                <p>During <span className="text-cyan-400 font-bold">Negotiation</span>, you broadcast your intent to others. You can promise to cooperate (Pack Ice) or signal greed (Hoard Fish). <span className="text-amber-400 font-black italic">Remember: You are allowed to lie.</span> Signals are not binding.</p>
+                <p>During the <span className="text-cyan-400 font-bold">Broadcast Phase</span>, you signal your intent to others. You can promise to cooperate or signal greed. <span className="text-amber-400 font-black italic underline decoration-amber-500/50">Remember: You are allowed to lie.</span> Signals are not binding.</p>
               )}
               {tutorialStep === 4 && (
-                <p><span className="text-cyan-400 font-black">PACK ICE 🧊:</span> A defensive play. It slows the melt and grants a Freeze Charge to repair the board. If your neighbors also cooperate, you gain energy. Use this to maintain your footing.</p>
+                <p>In the <span className="text-red-400 font-bold">Intent Phase</span>, you choose your actual card in secret. This is what truly happens. Your neighbors will only see your signal until the reveal.</p>
               )}
               {tutorialStep === 5 && (
-                <p><span className="text-amber-400 font-black">HOARD FISH 🐟:</span> An aggressive play. You gain Energy ⚡ immediately, but the ice melts much faster for everyone. Use this to prepare for an attack or reposition yourself.</p>
+                <p>Now, predict what others *actually* played in the <span className="text-cyan-400 font-bold">Guessing Phase</span>. Guessing correctly earns you bonus <span className="text-white font-bold">Energy ⚡</span>. Click the icons next to your rivals to guess.</p>
               )}
               {tutorialStep === 6 && (
-                <p>In the <span className="text-white font-bold">Action Phase</span>, spend your resources. Use <span className="text-white font-bold">Energy ⚡</span> to move or push rivals into the water. Use <span className="text-cyan-400 font-bold">Freeze Charges 🧊</span> to rebuild the ground beneath you.</p>
+                <p><span className="text-cyan-400 font-black">PACK ICE 🧊:</span> A defensive play. It slows the melt and grants a Freeze Charge. If your neighbors also cooperate, you gain energy. Use this to maintain your footing.</p>
+              )}
+              {tutorialStep === 7 && (
+                <p><span className="text-amber-400 font-black">HOARD FISH 🐟:</span> An aggressive play. You gain Energy ⚡ immediately, but the ice melts much faster for everyone. Use this to prepare for an attack.</p>
+              )}
+              {tutorialStep === 8 && (
+                <p>During the <span className="text-white font-bold">Action Phase</span>, spend your resources. Use <span className="text-white font-bold">Energy ⚡</span> to move or push rivals into the water. Use <span className="text-cyan-400 font-bold">Freeze Charges 🧊</span> to rebuild the ground.</p>
+              )}
+              {tutorialStep === 9 && (
+                <p>The <span className="text-red-500 font-bold uppercase">Survival Phase</span> is when the ice actually melts. The more greed (Hoard Fish) in the group, the more the board collapses. Position yourself wisely.</p>
+              )}
+              {tutorialStep === 10 && (
+                <p>Be the last penguin on the ice. Use betrayal, cooperation, and movement to outlast the others. <span className="text-cyan-400 font-black tracking-widest">GOOD LUCK.</span></p>
               )}
             </div>
 
             <div className="flex flex-col gap-3">
-              {tutorialStep < 6 ? (
+              {tutorialStep < 10 ? (
                 <button
                   onClick={() => {
                     if (tutorialStep === 2) {
                       forecastStarted.current = true;
                       setShowTutorial(false); // Hide to watch animation
                     } else {
+                      // Synchronize phase transitions with tutorial steps
+                      if (tutorialStep === 3) setPhase('play');
+                      if (tutorialStep === 4) setPhase('predict');
+                      if (tutorialStep === 5) setPhase('reveal');
+                      if (tutorialStep === 7) setPhase('action');
+                      if (tutorialStep === 9) setPhase('melt');
+                      
                       setTutorialStep(s => s + 1);
                     }
                     sounds.cardPlay();
                   }}
-                  className="w-full py-4 bg-cyan-600 hover:bg-cyan-500 text-white rounded-2xl font-black text-lg tracking-widest transition-all shadow-[0_4px_0_rgb(8,145,178)] active:shadow-none active:translate-y-1"
+                  disabled={
+                    (tutorialStep === 3 && !players.find(p => p.id === localPlayerId)?.signal) || 
+                    (tutorialStep === 4 && !players.find(p => p.id === localPlayerId)?.activeCard) ||
+                    (tutorialStep === 5 && Object.keys(players.find(p => p.id === localPlayerId)?.predictions || {}).length === 0) ||
+                    (tutorialStep === 8 && !hasMovedInTutorial.current)
+                  }
+                  className={`w-full py-4 rounded-2xl font-black text-lg tracking-widest transition-all shadow-lg active:shadow-none active:translate-y-1 flex flex-col items-center justify-center ${
+                    ((tutorialStep === 3 && !players.find(p => p.id === localPlayerId)?.signal) || 
+                     (tutorialStep === 4 && !players.find(p => p.id === localPlayerId)?.activeCard) ||
+                     (tutorialStep === 5 && Object.keys(players.find(p => p.id === localPlayerId)?.predictions || {}).length === 0) ||
+                     (tutorialStep === 8 && !hasMovedInTutorial.current))
+                      ? 'bg-slate-700 text-slate-500 cursor-not-allowed opacity-80'
+                      : 'bg-cyan-600 hover:bg-cyan-500 text-white shadow-[0_4px_0_rgb(8,145,178)]'
+                  }`}
                 >
-                  {tutorialStep === 2 ? "WATCH FORECAST" : "NEXT STEP"}
+                  <span className="leading-none">{tutorialStep === 2 ? "WATCH FORECAST" : "NEXT STEP"}</span>
+                  {tutorialStep === 3 && !players.find(p => p.id === localPlayerId)?.signal && (
+                    <span className="text-[10px] uppercase tracking-tighter mt-1 opacity-60">Select your signal</span>
+                  )}
+                  {tutorialStep === 4 && !players.find(p => p.id === localPlayerId)?.activeCard && (
+                    <span className="text-[10px] uppercase tracking-tighter mt-1 opacity-60">Play your actual card</span>
+                  )}
+                  {tutorialStep === 5 && Object.keys(players.find(p => p.id === localPlayerId)?.predictions || {}).length === 0 && (
+                    <span className="text-[10px] uppercase tracking-tighter mt-1 opacity-60">Guess for one rival</span>
+                  )}
+                  {tutorialStep === 8 && !hasMovedInTutorial.current && (
+                    <span className="text-[10px] uppercase tracking-tighter mt-1 opacity-60">Make a move on the board</span>
+                  )}
                 </button>
               ) : (
                 <button
                   onClick={() => {
                     setShowTutorial(false);
                     setIsFirstGame(false);
+                    
+                    // Start next round
+                    setRound(r => r + 1);
+                    const nextWeather = getRandomWeather();
+                    setWeather(nextWeather);
+                    const items = Array.from({ length: 35 }).map(() => getRandomWeather());
+                    items[25] = nextWeather;
+                    setRouletteItems(items);
+                    setPhase('forecast');
+                    
+                    setPlayers(prev => prev.map(p => ({
+                      ...p,
+                      activeCard: null,
+                      signal: null,
+                      predictions: {},
+                      dialog: null
+                    })));
+
                     sounds.win();
                   }}
                   className="w-full py-4 bg-green-600 hover:bg-green-500 text-white rounded-2xl font-black text-lg tracking-widest transition-all shadow-[0_4px_0_rgb(22,101,52)] active:shadow-none active:translate-y-1"
