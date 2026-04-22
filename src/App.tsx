@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Skull, Play, CloudRain, Snowflake, Sun, Wind, CloudLightning, Radar, X, Home, ArrowRight, Zap, IceCream, MapPin } from 'lucide-react';
+import { Skull, Play, CloudRain, Snowflake, Sun, Wind, CloudLightning, Radar, X, Home, ArrowRight, Zap, IceCream, MapPin, Book } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import confetti from 'canvas-confetti';
 import { initAudio, sounds } from './lib/sounds';
 import { WeatherEffects } from './components/WeatherEffects';
+import { CodexModal, CodexEntryId } from './components/CodexModal';
 
 const GRID_W = 8;
 const GRID_H = 8;
@@ -93,6 +94,8 @@ export default function App() {
   const [meltedIce, setMeltedIce] = useState<string[]>([]);
   const [hoveredCell, setHoveredCell] = useState<{x: number, y: number} | null>(null);
   const [actionLog, setActionLog] = useState<{playerId: number, text: string, type: 'move' | 'push' | 'freeze', timestamp: number}[]>([]);
+  const [showDeathModal, setShowDeathModal] = useState(false);
+  const [hasShownDeathModal, setHasShownDeathModal] = useState(false);
 
   const isWater = useCallback((x: number, y: number) => {
     if (x === 0 || x === GRID_W - 1 || y === 0 || y === GRID_H - 1) return true;
@@ -112,6 +115,69 @@ export default function App() {
   const hasMovedInTutorial = useRef(false);
   const [currentActionPreview, setCurrentActionPreview] = useState<{title: string, steps: string[], type: string} | null>(null);
 
+  // Codex State
+  const [score, setScore] = useState<number>(0);
+  const [unlockedCodex, setUnlockedCodex] = useState<CodexEntryId[]>([]);
+  const [viewedCodex, setViewedCodex] = useState<CodexEntryId[]>([]);
+  const [showCodex, setShowCodex] = useState(false);
+
+  // Codex Unlock Logic
+  useEffect(() => {
+    if (isFirstGame || phase === 'menu') return;
+    
+    const newUnlocks: CodexEntryId[] = [];
+    
+    if (round >= 1 && phase === 'forecast' && !unlockedCodex.includes('round1')) newUnlocks.push('round1');
+    if (round >= 2 && phase === 'forecast' && !unlockedCodex.includes('round2')) newUnlocks.push('round2');
+    if (round >= 3 && phase === 'forecast' && !unlockedCodex.includes('round3')) newUnlocks.push('round3');
+    if (round >= 5 && phase === 'forecast' && !unlockedCodex.includes('round5')) newUnlocks.push('round5');
+    if (round >= 8 && phase === 'forecast' && !unlockedCodex.includes('round8')) newUnlocks.push('round8');
+    if (phase === 'gameover' && !unlockedCodex.includes('gameover')) newUnlocks.push('gameover');
+
+    if (newUnlocks.length > 0) {
+      setUnlockedCodex(prev => {
+        const updated = [...prev, ...newUnlocks];
+        const newScore = newUnlocks.length * 20 + (updated.length === 6 ? 100 : 0);
+        setScore(s => s + newScore);
+        if (newUnlocks.length > 0) {
+          // Play a subtle sound when unlocked
+          sounds.phase(); 
+        }
+        return updated;
+      });
+    }
+  }, [round, phase, isFirstGame, unlockedCodex]);
+
+  const renderPlayerInfo = (player: Player) => {
+    const isLocal = player.id === localPlayerId;
+    const isDead = !player.alive;
+    return (
+      <div key={player.id} className={`p-3 rounded-xl border transition-all duration-500 ${
+        isDead 
+          ? 'bg-slate-950/50 border-slate-900 opacity-40 grayscale scale-[0.98]' 
+          : isLocal ? 'bg-slate-800 border-cyan-500/50 ring-1 ring-cyan-500/20' : 'bg-slate-900 border-slate-800'
+      }`}>
+        <div className="flex items-center justify-between mb-2">
+          <div className="flex items-center gap-2">
+            <div className={`w-3 h-3 rounded-full ${player.color} ${isDead ? 'opacity-30' : ''}`} />
+            <span className={`font-black text-xs uppercase tracking-widest ${isDead ? 'text-slate-600' : 'text-slate-300'}`}>
+              {player.name} {isLocal && '(YOU)'}
+            </span>
+          </div>
+          {isDead ? (
+            <span className="text-[10px] font-black text-red-900 bg-red-950/30 px-2 py-0.5 rounded border border-red-900/20 uppercase">Eliminated</span>
+          ) : (
+            <div className="flex gap-0.5">
+              {[...Array(player.energy)].map((_, i) => (
+                <div key={i} className="w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_5px_rgba(251,191,36,0.5)]" />
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   // Auto-show tutorial in first round if playing with tutorial
   useEffect(() => {
     if (isFirstGame && round === 1 && phase === 'forecast' && tutorialStep === 0) {
@@ -120,6 +186,40 @@ export default function App() {
     }
   }, [phase, isFirstGame, round, tutorialStep]);
 
+  // Check for local player death to show modal
+  useEffect(() => {
+    const lp = players.find(p => p.id === localPlayerId);
+    if (lp && !lp.alive && !hasShownDeathModal && phase !== 'menu' && phase !== 'gameover' && !isFirstGame) {
+      setShowDeathModal(true);
+      setHasShownDeathModal(true);
+    }
+  }, [players, localPlayerId, hasShownDeathModal, phase, isFirstGame]);
+
+  // Spectator Auto-Advance Logic
+  useEffect(() => {
+    if (isFirstGame || phase === 'menu' || phase === 'gameover') return;
+    
+    const localPlayer = players.find(p => p.id === localPlayerId);
+    if (localPlayer?.alive) return;
+
+    // Check if bots have finished their work for the current phase
+    const botsFinished = players.every(p => p.id === localPlayerId || !p.alive || (
+      (phase === 'negotiation' && p.signal) ||
+      (phase === 'play' && p.activeCard) ||
+      (phase === 'predict' && Object.keys(p.predictions || {}).length > 0)
+    ));
+
+    if (botsFinished) {
+      const delay = (phase === 'negotiation' || phase === 'play' || phase === 'predict') ? 2000 : 3000;
+      const timer = setTimeout(() => {
+        if (phase === 'negotiation') setPhase('play');
+        else if (phase === 'predict') setPhase('reveal');
+        else if (phase === 'resolution') setPhase('action');
+        else if (phase === 'action') setPhase('melt');
+      }, delay);
+      return () => clearTimeout(timer);
+    }
+  }, [phase, players, localPlayerId, isFirstGame]);
 
   const startGame = useCallback((tutorial: boolean = false) => {
     initAudio();
@@ -1004,7 +1104,7 @@ export default function App() {
     <div className="h-screen w-screen bg-slate-950 text-slate-100 overflow-hidden flex font-sans">
       
       {/* LEFT COLUMN: Board Area */}
-      <div className={`flex-1 relative flex items-center justify-center bg-gradient-to-br from-slate-900 to-blue-950 overflow-hidden ${showTutorial && isFirstGame && [8, 9, 10].includes(tutorialStep) ? 'z-[80]' : 'z-0'}`}>
+      <div className={`flex-1 relative flex items-center justify-center bg-gradient-to-br from-slate-900 to-blue-950 overflow-hidden ${showTutorial && isFirstGame && [1, 3, 4, 5, 6, 7, 8, 9, 10].includes(tutorialStep) ? 'z-[80]' : 'z-0'}`}>
         
         {/* Background Title & Weather Info (Moved to Sidebar, but keeping a subtle watermark here) */}
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-0 pointer-events-none">
@@ -1154,15 +1254,40 @@ export default function App() {
           <h1 className="text-2xl font-black tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-500" title="Penguin Ice Peril - A game of trust and survival">
             Penguin Ice Peril
           </h1>
-          {phase !== 'menu' && (
-            <button 
-              onClick={() => setPhase('menu')} 
-              className="p-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-400 hover:text-white transition-colors" 
-              title="Return to Main Menu"
+          <div className="flex items-center gap-2">
+            {/* Score Display */}
+            {score > 0 && (
+              <div className="px-3 py-1.5 bg-indigo-500/10 border border-indigo-500/30 rounded-lg flex items-center gap-2">
+                <span className="text-[10px] font-black text-indigo-400 uppercase tracking-widest">Score</span>
+                <span className="text-sm font-black text-indigo-200">{score}</span>
+              </div>
+            )}
+            
+            {/* Codex Button */}
+            <button
+              onClick={() => {
+                setShowCodex(true);
+                setViewedCodex(unlockedCodex); // Mark all current as viewed
+              }}
+              className="relative p-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-400 hover:text-white transition-colors border border-slate-700 hover:border-slate-500"
+              title="Open Codex (Educational Game Theory)"
             >
-              <Home size={20} />
+              <Book size={20} />
+              {unlockedCodex.length > viewedCodex.length && (
+                <span className="absolute -top-1 -right-1 w-3 h-3 bg-red-500 rounded-full border-2 border-slate-900 shadow-[0_0_8px_rgba(239,68,68,0.8)] animate-pulse" />
+              )}
             </button>
-          )}
+
+            {phase !== 'menu' && (
+              <button 
+                onClick={() => setPhase('menu')} 
+                className="p-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-400 hover:text-white transition-colors border border-slate-700 hover:border-slate-500" 
+                title="Return to Main Menu"
+              >
+                <Home size={20} />
+              </button>
+            )}
+          </div>
         </div>
         
         {phase !== 'menu' && (
@@ -1280,62 +1405,91 @@ export default function App() {
 
           {phase === 'negotiation' && (!isFirstGame || [3, 4, 5].includes(tutorialStep)) && (
             <div className="flex flex-col items-center gap-4 w-full animate-in fade-in slide-in-from-bottom-4">
-              {players.find(p => p.id === localPlayerId)?.signal ? (
-                players.every(p => !p.alive || p.signal) ? (
-                  !isFirstGame ? (
-                    <button 
-                      onClick={() => setPhase('play')}
-                      className="w-full py-3 bg-amber-500 hover:bg-amber-400 text-white rounded-xl font-black shadow-lg transition-all hover:scale-[1.02]"
-                    >
-                      LOCK SIGNAL & PROCEED
-                    </button>
-                  ) : (
-                    <div className="w-full text-center text-cyan-400 font-bold bg-slate-800 p-3 rounded-xl border border-slate-700">
-                      Signal Locked
+              {(() => {
+                const lp = players.find(p => p.id === localPlayerId);
+                if (lp && !lp.alive && !isFirstGame) {
+                  return (
+                    <div className="w-full text-center text-slate-400 font-bold bg-slate-800 p-3 rounded-xl border border-slate-700 animate-pulse">
+                      SPECTATING: Bots are negotiating...
                     </div>
-                  )
-                ) : (
-                  <div className="w-full text-center text-cyan-400 font-bold animate-pulse text-sm uppercase tracking-tighter bg-slate-800 p-3 rounded-xl border border-slate-700">
-                    Waiting for bots...
+                  );
+                }
+                
+                if (lp?.signal) {
+                  if (players.every(p => !p.alive || p.signal)) {
+                    return !isFirstGame ? (
+                      <button 
+                        onClick={() => setPhase('play')}
+                        className="w-full py-3 bg-amber-500 hover:bg-amber-400 text-white rounded-xl font-black shadow-lg transition-all hover:scale-[1.02]"
+                      >
+                        LOCK SIGNAL & PROCEED
+                      </button>
+                    ) : (
+                      <div className="w-full text-center text-cyan-400 font-bold bg-slate-800 p-3 rounded-xl border border-slate-700">
+                        Signal Locked
+                      </div>
+                    );
+                  }
+                  return (
+                    <div className="w-full text-center text-cyan-400 font-bold animate-pulse text-sm uppercase tracking-tighter bg-slate-800 p-3 rounded-xl border border-slate-700">
+                      Waiting for bots...
+                    </div>
+                  );
+                }
+                
+                return (
+                  <div className="w-full text-center text-amber-400 font-bold text-sm uppercase tracking-tighter bg-slate-800 p-3 rounded-xl border border-slate-700">
+                    Awaiting your signal
                   </div>
-                )
-              ) : (
-                <div className="w-full text-center text-amber-400 font-bold text-sm uppercase tracking-tighter bg-slate-800 p-3 rounded-xl border border-slate-700">
-                  Awaiting your signal
-                </div>
-              )}
+                );
+              })()}
               <div className="bg-cyan-900/50 text-cyan-100 p-4 rounded-xl w-full text-center border border-cyan-500/30">
                 <h3 className="font-black text-lg tracking-wide mb-1">NEGOTIATION</h3>
                 <p className="text-sm text-cyan-200/80">Click a card on the board to signal your intent.</p>
               </div>
-              
-
             </div>
           )}
 
           {phase === 'play' && !isFirstGame && (
             <div className="flex flex-col items-center gap-4 w-full animate-in fade-in slide-in-from-bottom-4">
-              <div className="bg-red-900/40 text-red-100 p-4 rounded-xl w-full text-center border border-red-500/30 animate-pulse">
-                <h3 className="font-black text-lg tracking-wide mb-1">PLAY PHASE</h3>
-                <p className="text-sm text-red-200/80">Select your actual card to play!</p>
-              </div>
+              {players.find(p => p.id === localPlayerId)?.alive ? (
+                <div className="bg-red-900/40 text-red-100 p-4 rounded-xl w-full text-center border border-red-500/30 animate-pulse">
+                  <h3 className="font-black text-lg tracking-wide mb-1">PLAY PHASE</h3>
+                  <p className="text-sm text-red-200/80">Select your actual card to play!</p>
+                </div>
+              ) : (
+                <div className="w-full text-center text-slate-400 font-bold bg-slate-800 p-3 rounded-xl border border-slate-700 animate-pulse">
+                  SPECTATING: Bots are making their moves...
+                </div>
+              )}
             </div>
           )}
 
           {(phase === 'predict' || (isFirstGame && tutorialStep === 5)) && (
             <div className="flex flex-col gap-4 w-full animate-in fade-in slide-in-from-bottom-4">
-              {!isFirstGame ? (
-                <button 
-                  onClick={() => setPhase('reveal')}
-                  className="w-full py-3 bg-cyan-500 hover:bg-cyan-400 text-white font-black rounded-xl transition-all shadow-lg hover:scale-[1.02]"
-                >
-                  REVEAL CARDS
-                </button>
-              ) : (
-                <div className="w-full py-3 bg-slate-800 text-cyan-400 font-bold rounded-xl border border-slate-700 text-center uppercase tracking-widest text-xs">
-                  Guessing Phase Active
-                </div>
-              )}
+              {(() => {
+                const lp = players.find(p => p.id === localPlayerId);
+                if (lp && !lp.alive && !isFirstGame) {
+                  return (
+                    <div className="w-full text-center text-slate-400 font-bold bg-slate-800 p-3 rounded-xl border border-slate-700 animate-pulse mb-2">
+                      SPECTATING: Bots are predicting...
+                    </div>
+                  );
+                }
+                
+                return !isFirstGame ? (
+                  <button 
+                    onClick={() => setPhase('reveal')}
+                    className="w-full py-3 bg-cyan-500 hover:bg-cyan-400 text-white font-black rounded-xl transition-all shadow-lg hover:scale-[1.02]"
+                  >
+                    REVEAL CARDS
+                  </button>
+                ) : (
+                  <div className="w-full py-3 bg-slate-800 text-cyan-400 font-bold rounded-xl border border-slate-700 text-center uppercase tracking-widest text-xs">
+                    Guessing Phase Active
+                  </div>
+                );
+              })()}
               <div className="bg-slate-800 p-4 rounded-xl border border-slate-700">
                 <h3 className="font-black text-white tracking-widest uppercase flex items-center gap-2 mb-1">
                   <Radar size={16} className="text-cyan-400" />
@@ -1481,20 +1635,31 @@ export default function App() {
 
           {(phase === 'action' || (isFirstGame && tutorialStep === 7)) && (
             <div className="flex flex-col gap-6 w-full animate-in fade-in slide-in-from-bottom-4">
-              {!isFirstGame ? (
-                <button 
-                  onClick={() => setPhase('melt')}
-                  className="w-full py-4 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white font-black rounded-xl transition-all shadow-lg hover:scale-[1.02] active:scale-[0.98] flex items-center justify-center gap-2"
-                  title="End your actions and begin the melting/freezing phase"
-                >
-                  END ACTION PHASE
-                  <ArrowRight size={20} />
-                </button>
-              ) : (
-                <div className="w-full py-4 bg-slate-800 text-amber-500 font-bold rounded-xl border border-slate-700 text-center uppercase tracking-widest text-sm">
-                  Action Phase Active
-                </div>
-              )}
+              {(() => {
+                const lp = players.find(p => p.id === localPlayerId);
+                if (lp && !lp.alive && !isFirstGame) {
+                  return (
+                    <div className="w-full text-center text-slate-400 font-bold bg-slate-800 p-3 rounded-xl border border-slate-700 animate-pulse">
+                      SPECTATING: Bots are taking actions...
+                    </div>
+                  );
+                }
+                
+                return !isFirstGame ? (
+                  <button 
+                    onClick={() => setPhase('melt')}
+                    className="w-full py-4 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white font-black rounded-xl transition-all shadow-lg hover:scale-[1.02] active:scale-[0.98] flex items-center justify-center gap-2"
+                    title="End your actions and begin the melting/freezing phase"
+                  >
+                    END ACTION PHASE
+                    <ArrowRight size={20} />
+                  </button>
+                ) : (
+                  <div className="w-full py-4 bg-slate-800 text-amber-500 font-bold rounded-xl border border-slate-700 text-center uppercase tracking-widest text-sm">
+                    Action Phase Active
+                  </div>
+                );
+              })()}
               {/* Step-by-Step Action Guide */}
               <div className="bg-slate-800 rounded-2xl border border-slate-700 overflow-hidden shadow-xl">
                 <div className="bg-amber-500 px-4 py-2 flex items-center gap-2">
@@ -1620,15 +1785,7 @@ export default function App() {
                     : "Everyone fell into the icy depths!"}
                 </p>
                 <div className="flex flex-col gap-2">
-                  {players.map(p => (
-                    <div key={p.id} className="flex justify-between items-center bg-slate-900/50 p-2 rounded-lg">
-                      <div className="flex items-center gap-2">
-                        <div className={`w-3 h-3 rounded-full ${p.color}`} />
-                        <span className={`font-bold text-sm ${p.alive ? 'text-white' : 'text-slate-500 line-through'}`}>{p.name}</span>
-                      </div>
-                      <span className="font-black text-amber-400">{p.energy} ⚡</span>
-                    </div>
-                  ))}
+                  {players.map(p => renderPlayerInfo(p))}
                 </div>
               </div>
               
@@ -1640,11 +1797,77 @@ export default function App() {
               </button>
             </div>
           )}
-
         </div>
+
+        {/* Players Sidebar Section */}
+        {phase !== 'menu' && (
+          <div className="mt-auto p-6 border-t border-slate-800 bg-slate-900/50">
+            <h3 className="text-xs font-black text-slate-500 uppercase tracking-[0.2em] mb-4 flex items-center gap-2">
+              <div className="w-2 h-2 rounded-full bg-cyan-500 animate-pulse" />
+              Lobby / Stats
+            </h3>
+            <div className="grid grid-cols-1 gap-3">
+              {players.map(p => renderPlayerInfo(p))}
+            </div>
+          </div>
+        )}
       </div>
 
 
+      {/* Death Modal */}
+      <AnimatePresence>
+        {showDeathModal && (
+          <div className="fixed inset-0 z-[110] flex items-center justify-center p-6">
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-slate-950/90 backdrop-blur-xl"
+              onClick={() => setShowDeathModal(false)}
+            />
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0, y: 20 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.9, opacity: 0, y: 20 }}
+              className="relative w-full max-w-md bg-slate-900 border-2 border-red-500 shadow-[0_0_50px_rgba(239,68,68,0.3)] p-8 rounded-3xl text-center"
+            >
+              <div className="w-20 h-20 bg-red-500/20 rounded-full flex items-center justify-center mx-auto mb-6 border-2 border-red-500/50">
+                <span className="text-4xl">💀</span>
+              </div>
+              <h2 className="text-4xl font-black text-white tracking-tighter mb-2 uppercase">You're Out!</h2>
+              <p className="text-slate-400 mb-8 font-medium">The ice gave way beneath you. You are now spectating the remaining penguins.</p>
+              
+              <div className="bg-slate-800/50 rounded-2xl p-4 border border-slate-700 mb-8">
+                <h3 className="text-xs font-black text-slate-500 uppercase tracking-widest mb-2">Final Stats</h3>
+                <div className="flex justify-around">
+                  <div>
+                    <div className="text-2xl font-black text-white">{round}</div>
+                    <div className="text-[10px] text-slate-500 uppercase font-bold">Rounds Survived</div>
+                  </div>
+                  <div>
+                    <div className="text-2xl font-black text-white">{score}</div>
+                    <div className="text-[10px] text-slate-500 uppercase font-bold">Codex Points</div>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                onClick={() => setShowDeathModal(false)}
+                className="w-full py-4 bg-red-600 hover:bg-red-500 text-white font-black rounded-xl transition-all shadow-lg hover:scale-[1.02] active:scale-[0.98] uppercase tracking-widest"
+              >
+                Continue as Spectator
+              </button>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {showCodex && (
+        <CodexModal 
+          unlockedIds={unlockedCodex} 
+          onClose={() => setShowCodex(false)} 
+        />
+      )}
       {/* Interactive Tutorial Modal */}
       <AnimatePresence mode="wait">
         {showTutorial && isFirstGame && (
